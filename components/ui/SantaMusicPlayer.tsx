@@ -6,7 +6,9 @@ import { Music2, VolumeX } from "lucide-react";
 /**
  * Pure Web Audio API Christmas music-box + sleigh-bell synthesizer.
  * Zero external audio files, zero broken URLs, zero copyright issues.
- * Plays a gentle, looping public-domain "Jingle Bells" arrangement on user toggle.
+ * Autoplays a gentle, looping public-domain "Jingle Bells" arrangement by default
+ * (unlocking automatically on the first click, tap, or keypress if the browser
+ * blocks pre-gesture audio) and lets the user turn it off or back on at any time.
  */
 
 // Frequency lookup (Hz)
@@ -99,13 +101,22 @@ const BASS_CYCLE = [N.C4, N.C4, N.F4, N.G4, N.C4, N.C4, N.F4, N.G4];
 
 export function SantaMusicPlayer() {
   const [playing, setPlaying] = useState(false);
+  const [userStopped, setUserStopped] = useState(false);
+  const [awaitingGesture, setAwaitingGesture] = useState(false);
+  const [unsupported, setUnsupported] = useState(false);
+
   const ctxRef = useRef<AudioContext | null>(null);
   const masterGainRef = useRef<GainNode | null>(null);
+  const stateListenerRef = useRef<(() => void) | null>(null);
   const timerRef = useRef<number | null>(null);
+  const suspendTimerRef = useRef<number | null>(null);
+  const blockedHintTimerRef = useRef<number | null>(null);
   const stepRef = useRef(0);
   const barRef = useRef(0);
   const playingRef = useRef(false);
   const userStoppedRef = useRef(false);
+  const attachUnlockRef = useRef<() => void>(() => {});
+  const detachUnlockRef = useRef<() => void>(() => {});
 
   const createNoiseBuffer = (ctx: AudioContext): AudioBuffer => {
     const length = Math.floor(ctx.sampleRate * 0.14);
@@ -192,9 +203,26 @@ export function SantaMusicPlayer() {
     src.start(startTime);
   }, []);
 
+  const clearBlockedHintTimer = useCallback(() => {
+    if (blockedHintTimerRef.current !== null) {
+      window.clearTimeout(blockedHintTimerRef.current);
+      blockedHintTimerRef.current = null;
+    }
+  }, []);
+
+  const clearSuspendTimer = useCallback(() => {
+    if (suspendTimerRef.current !== null) {
+      window.clearTimeout(suspendTimerRef.current);
+      suspendTimerRef.current = null;
+    }
+  }, []);
+
   const stopMusic = useCallback(() => {
     playingRef.current = false;
     setPlaying(false);
+    clearBlockedHintTimer();
+    clearSuspendTimer();
+    detachUnlockRef.current();
 
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
@@ -203,17 +231,31 @@ export function SantaMusicPlayer() {
 
     const ctx = ctxRef.current;
     const master = masterGainRef.current;
-    if (ctx && master) {
-      master.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.08);
+    if (ctx && master && ctx.state !== "closed") {
+      const now = ctx.currentTime;
+      master.gain.cancelScheduledValues(now);
+      master.gain.setValueAtTime(Math.max(0.0001, master.gain.value), now);
+      master.gain.setTargetAtTime(0.0001, now, 0.04);
+
+      suspendTimerRef.current = window.setTimeout(() => {
+        suspendTimerRef.current = null;
+        if (
+          !playingRef.current &&
+          ctxRef.current === ctx &&
+          ctx.state === "running"
+        ) {
+          void ctx.suspend().catch(() => {});
+        }
+      }, 240);
     }
-  }, []);
+  }, [clearBlockedHintTimer, clearSuspendTimer]);
 
   const scheduleNextRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     scheduleNextRef.current = () => {
-      if (!playingRef.current || !ctxRef.current) return;
       const ctx = ctxRef.current;
+      if (!playingRef.current || !ctx || ctx.state !== "running") return;
       const beatSec = 0.31; // cozy gentle tempo (~96 BPM eighth-pulse feel)
       const step = MELODY[stepRef.current];
       const now = ctx.currentTime + 0.03;
@@ -242,6 +284,44 @@ export function SantaMusicPlayer() {
     };
   }, [playMusicBoxNote, playSleighBell]);
 
+  const unlockAudioSynchronously = useCallback((ctx: AudioContext) => {
+    // Playing a 1-sample silent buffer inside a click/touchend gesture
+    // reliably unlocks Web Audio on iOS Safari / WebKit.
+    try {
+      const silentBuffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+      const source = ctx.createBufferSource();
+      source.buffer = silentBuffer;
+      source.connect(ctx.destination);
+      source.start(0);
+    } catch {
+      // Ignore if buffer playback cannot start yet
+    }
+  }, []);
+
+  const beginPlaybackIfRunning = useCallback(() => {
+    const ctx = ctxRef.current;
+    const master = masterGainRef.current;
+    if (!ctx || !master) return false;
+    if (ctx.state !== "running" || userStoppedRef.current || playingRef.current) {
+      return false;
+    }
+
+    clearSuspendTimer();
+    clearBlockedHintTimer();
+
+    const now = ctx.currentTime;
+    master.gain.cancelScheduledValues(now);
+    master.gain.setValueAtTime(Math.max(0.0001, master.gain.value), now);
+    master.gain.setTargetAtTime(0.75, now, 0.08);
+
+    playingRef.current = true;
+    setPlaying(true);
+    setAwaitingGesture(false);
+    detachUnlockRef.current();
+    scheduleNextRef.current();
+    return true;
+  }, [clearSuspendTimer, clearBlockedHintTimer]);
+
   const ensureAudioGraph = useCallback((): AudioContext | null => {
     const AudioCtx =
       window.AudioContext ||
@@ -250,6 +330,11 @@ export function SantaMusicPlayer() {
     if (!AudioCtx) return null;
 
     if (!ctxRef.current || ctxRef.current.state === "closed") {
+      if (ctxRef.current && stateListenerRef.current) {
+        ctxRef.current.removeEventListener("statechange", stateListenerRef.current);
+        stateListenerRef.current = null;
+      }
+
       const ctx = new AudioCtx();
       const master = ctx.createGain();
       const compressor = ctx.createDynamicsCompressor();
@@ -262,65 +347,105 @@ export function SantaMusicPlayer() {
       master.gain.setValueAtTime(0.0001, ctx.currentTime);
       master.connect(compressor);
       compressor.connect(ctx.destination);
+
+      const handleStateChange = () => {
+        if (ctxRef.current !== ctx) return;
+        if (ctx.state === "running") {
+          beginPlaybackIfRunning();
+          return;
+        }
+        if (userStoppedRef.current) return;
+        if (playingRef.current) {
+          playingRef.current = false;
+          if (timerRef.current !== null) {
+            window.clearTimeout(timerRef.current);
+            timerRef.current = null;
+          }
+          setPlaying(false);
+          setAwaitingGesture(true);
+          attachUnlockRef.current();
+        }
+      };
+
+      ctx.addEventListener("statechange", handleStateChange);
       ctxRef.current = ctx;
       masterGainRef.current = master;
+      stateListenerRef.current = handleStateChange;
       noiseBufferRef.current = null;
     }
 
     return ctxRef.current;
-  }, []);
+  }, [beginPlaybackIfRunning]);
 
-  const beginPlaybackIfRunning = useCallback(() => {
-    const ctx = ctxRef.current;
-    const master = masterGainRef.current;
-    if (!ctx || !master) return false;
-    if (ctx.state !== "running" || userStoppedRef.current || playingRef.current) {
-      return false;
-    }
+  const startMusic = useCallback(
+    (fromGesture = false) => {
+      if (playingRef.current || userStoppedRef.current) return;
+      clearSuspendTimer();
 
-    master.gain.setTargetAtTime(0.75, ctx.currentTime, 0.12);
-    playingRef.current = true;
-    setPlaying(true);
-    scheduleNextRef.current();
-    return true;
-  }, []);
+      const ctx = ensureAudioGraph();
+      if (!ctx) return;
 
-  const startMusic = useCallback(() => {
-    if (playingRef.current || userStoppedRef.current) return;
-    const ctx = ensureAudioGraph();
-    if (!ctx) return;
+      if (ctx.state === "running") {
+        beginPlaybackIfRunning();
+        return;
+      }
 
-    if (ctx.state === "running") {
-      beginPlaybackIfRunning();
-      return;
-    }
+      if (fromGesture) {
+        unlockAudioSynchronously(ctx);
+      }
 
-    // IMPORTANT: Call resume() synchronously (never block listener registration on it,
-    // since Chromium keeps pre-gesture resume() pending until a user interaction occurs).
-    if (ctx.state === "suspended") {
-      void ctx
-        .resume()
-        .then(() => {
-          beginPlaybackIfRunning();
-        })
-        .catch(() => {
-          // Will retry cleanly on the next user gesture
-        });
-    }
-  }, [ensureAudioGraph, beginPlaybackIfRunning]);
+      // IMPORTANT: Call resume() without blocking listener registration,
+      // since Chromium keeps pre-gesture resume() pending until a user gesture occurs.
+      // Checking !== "closed" also handles iOS Safari's "interrupted" state.
+      if (ctx.state !== "closed") {
+        try {
+          const maybePromise = ctx.resume();
+          if (maybePromise && typeof maybePromise.then === "function") {
+            void maybePromise
+              .then(() => {
+                beginPlaybackIfRunning();
+              })
+              .catch(() => {
+                if (
+                  !userStoppedRef.current &&
+                  !playingRef.current &&
+                  ctxRef.current === ctx
+                ) {
+                  setAwaitingGesture(true);
+                }
+              });
+          }
+        } catch {
+          if (!userStoppedRef.current && !playingRef.current) {
+            setAwaitingGesture(true);
+          }
+        }
+      }
+    },
+    [
+      clearSuspendTimer,
+      ensureAudioGraph,
+      beginPlaybackIfRunning,
+      unlockAudioSynchronously,
+    ]
+  );
 
   // Autoplay immediately on load; attach gesture listeners synchronously so if the browser
   // blocks pre-gesture audio, the very first click, tap, or keypress unlocks it reliably.
   useEffect(() => {
     let cancelled = false;
+    let unlockAttached = false;
     const unlockEvents: Array<keyof WindowEventMap> = [
       "pointerdown",
-      "click",
+      "mousedown",
       "touchend",
+      "click",
       "keydown",
     ];
 
     const detachUnlock = () => {
+      if (!unlockAttached) return;
+      unlockAttached = false;
       for (const evt of unlockEvents) {
         window.removeEventListener(evt, handleFirstGesture, true);
       }
@@ -338,49 +463,89 @@ export function SantaMusicPlayer() {
       ) {
         return;
       }
-      startMusic();
-      // Detach once running so subsequent clicks have zero overhead
-      if (ctxRef.current?.state === "running") {
-        detachUnlock();
+      startMusic(true);
+    };
+
+    const attachUnlock = () => {
+      if (cancelled || unlockAttached || userStoppedRef.current) return;
+      unlockAttached = true;
+      for (const evt of unlockEvents) {
+        window.addEventListener(evt, handleFirstGesture, {
+          capture: true,
+          passive: true,
+        });
       }
     };
 
-    // Attach listeners synchronously BEFORE attempting autoplay
-    for (const evt of unlockEvents) {
-      window.addEventListener(evt, handleFirstGesture, {
-        capture: true,
-        passive: true,
-      });
-    }
+    const handleVisibilityChange = () => {
+      if (
+        cancelled ||
+        userStoppedRef.current ||
+        document.visibilityState !== "visible"
+      ) {
+        return;
+      }
+      const ctx = ctxRef.current;
+      if (
+        !playingRef.current &&
+        ctx &&
+        ctx.state !== "running" &&
+        ctx.state !== "closed"
+      ) {
+        attachUnlock();
+        startMusic(false);
+      }
+    };
 
-    startMusic();
+    attachUnlockRef.current = attachUnlock;
+    detachUnlockRef.current = detachUnlock;
+
+    // Attach listeners synchronously BEFORE attempting autoplay
+    attachUnlock();
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    startMusic(false);
+
+    // Show a subtle "Tap for Music" cue only if autoplay hasn't started shortly after mount
+    blockedHintTimerRef.current = window.setTimeout(() => {
+      blockedHintTimerRef.current = null;
+      if (cancelled || userStoppedRef.current || playingRef.current) return;
+
+      const hasAudioCtx = Boolean(
+        window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext })
+            .webkitAudioContext
+      );
+      if (!hasAudioCtx) {
+        detachUnlock();
+        setUnsupported(true);
+        return;
+      }
+
+      if (ctxRef.current?.state !== "running") {
+        setAwaitingGesture(true);
+      }
+    }, 150);
 
     return () => {
       cancelled = true;
-      detachUnlock();
-    };
-  }, [startMusic]);
-
-  const toggleMusic = (e: MouseEvent<HTMLButtonElement>) => {
-    e.stopPropagation();
-    if (playingRef.current) {
-      userStoppedRef.current = true;
-      stopMusic();
-    } else {
-      userStoppedRef.current = false;
-      startMusic();
-    }
-  };
-
-  useEffect(() => {
-    return () => {
       playingRef.current = false;
+      clearBlockedHintTimer();
+      clearSuspendTimer();
+      detachUnlock();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      attachUnlockRef.current = () => {};
+      detachUnlockRef.current = () => {};
+
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
         timerRef.current = null;
       }
       if (ctxRef.current) {
         const ctxToClose = ctxRef.current;
+        if (stateListenerRef.current) {
+          ctxToClose.removeEventListener("statechange", stateListenerRef.current);
+          stateListenerRef.current = null;
+        }
         // Reset refs immediately so React 19 Strict Mode remount creates a fresh AudioContext
         ctxRef.current = null;
         masterGainRef.current = null;
@@ -388,7 +553,40 @@ export function SantaMusicPlayer() {
         void ctxToClose.close().catch(() => {});
       }
     };
-  }, []);
+  }, [startMusic, clearBlockedHintTimer, clearSuspendTimer]);
+
+  const toggleMusic = (e: MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (playingRef.current) {
+      userStoppedRef.current = true;
+      setUserStopped(true);
+      setAwaitingGesture(false);
+      stopMusic();
+    } else {
+      userStoppedRef.current = false;
+      setUserStopped(false);
+      setAwaitingGesture(false);
+      startMusic(true);
+    }
+  };
+
+  if (unsupported) {
+    return null;
+  }
+
+  const showTapHint = !playing && awaitingGesture && !userStopped;
+
+  const ariaLabel = playing
+    ? "Turn off Secret Santa music"
+    : showTapHint
+    ? "Play Secret Santa music (tap to start)"
+    : "Turn on Secret Santa music";
+
+  const title = playing
+    ? "Turn off Secret Santa music"
+    : showTapHint
+    ? "Click anywhere or tap here to play the Secret Santa song"
+    : "Turn on Secret Santa music";
 
   return (
     <button
@@ -396,36 +594,66 @@ export function SantaMusicPlayer() {
       data-music-toggle="true"
       onClick={toggleMusic}
       aria-pressed={playing}
-      aria-label={playing ? "Stop Christmas music" : "Play Christmas music"}
-      title={playing ? "Stop Santa music" : "Play Santa music"}
-      className="fixed bottom-4 right-4 z-50 inline-flex h-11 items-center justify-center gap-2 rounded-full border border-champagne-gold/40 bg-midnight/85 px-3 text-xs font-medium text-champagne-gold shadow-[0_12px_32px_-8px_rgba(0,0,0,0.75)] backdrop-blur-xl transition-all duration-200 hover:border-champagne-gold/75 hover:bg-midnight cursor-pointer active:scale-95 sm:bottom-6 sm:right-6 sm:px-4"
+      aria-label={ariaLabel}
+      title={title}
+      className={`fixed bottom-4 right-4 z-50 inline-flex h-11 items-center justify-center gap-2 rounded-full border px-3 text-xs font-medium shadow-[0_12px_32px_-8px_rgba(0,0,0,0.75)] backdrop-blur-xl transition-all duration-200 cursor-pointer active:scale-95 sm:bottom-6 sm:right-6 sm:px-4 ${
+        playing
+          ? "border-champagne-gold/55 bg-midnight/90 text-champagne-gold hover:border-champagne-gold/85 hover:bg-midnight"
+          : showTapHint
+          ? "border-champagne-gold/65 bg-midnight/90 text-champagne-gold hover:border-champagne-gold hover:bg-midnight"
+          : userStopped
+          ? "border-lavender/25 bg-midnight/80 text-lavender/80 hover:border-champagne-gold/55 hover:bg-midnight hover:text-champagne-gold"
+          : "border-champagne-gold/40 bg-midnight/85 text-champagne-gold hover:border-champagne-gold/75 hover:bg-midnight"
+      }`}
     >
+      {showTapHint && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-0.5 rounded-full border border-champagne-gold/50 opacity-45 motion-safe:animate-ping"
+          style={{ animationDuration: "2.6s" }}
+        />
+      )}
+
       {playing ? (
         <>
           <span
             aria-hidden="true"
             className="flex h-3.5 items-end gap-[2.5px]"
           >
-            <span className="h-2 w-[2.5px] animate-pulse rounded-full bg-champagne-gold" />
+            <span className="h-2 w-[2.5px] rounded-full bg-champagne-gold motion-safe:animate-pulse" />
             <span
-              className="h-3.5 w-[2.5px] animate-pulse rounded-full bg-christmas-orange"
+              className="h-3.5 w-[2.5px] rounded-full bg-christmas-orange motion-safe:animate-pulse"
               style={{ animationDelay: "160ms" }}
             />
             <span
-              className="h-2.5 w-[2.5px] animate-pulse rounded-full bg-champagne-gold"
+              className="h-2.5 w-[2.5px] rounded-full bg-champagne-gold motion-safe:animate-pulse"
               style={{ animationDelay: "320ms" }}
             />
           </span>
+          <span className="sm:hidden">Off</span>
           <span className="hidden sm:inline">Stop Music</span>
+        </>
+      ) : showTapHint ? (
+        <>
+          <Music2
+            className="h-4 w-4 shrink-0 text-champagne-gold"
+            aria-hidden="true"
+          />
+          <span className="sm:hidden">Play</span>
+          <span className="hidden sm:inline">Tap for Music</span>
+        </>
+      ) : userStopped ? (
+        <>
+          <VolumeX className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="hidden sm:inline">Play Music</span>
         </>
       ) : (
         <>
-          <Music2 className="h-4 w-4 shrink-0 text-champagne-gold" aria-hidden="true" />
-          <span className="hidden sm:inline">Santa Music</span>
-          <VolumeX
-            className="h-3 w-3 shrink-0 text-lavender/55 sm:hidden"
+          <Music2
+            className="h-4 w-4 shrink-0 text-champagne-gold"
             aria-hidden="true"
           />
+          <span className="hidden sm:inline">Santa Music</span>
         </>
       )}
     </button>
