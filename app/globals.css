@@ -1,0 +1,205 @@
+@import "tailwindcss";
+
+:root {
+  --midnight-purple: #241044;
+  --deep-purple: #16092b;
+  --abyss-purple: #0e051c;
+  --lavender: #c7b5f4;
+  --soft-lavender: #e8dfff;
+  --christmas-orange: #f47b32;
+  --christmas-orange-hover: #ff8e47;
+  --champagne-gold: #eacb83;
+  --snow-white: #fff9f2;
+  --cream-paper: #fff0df;
+  --ink-brown: #35211a;
+  --envelope-crimson: #8f2232;
+  --envelope-crimson-deep: #5e1320;
+}
+
+@theme inline {
+  --color-midnight: #241044;
+  --color-deep: #16092b;
+  --color-abyss: #0e051c;
+  --color-lavender: #c7b5f4;
+  --color-lavender-soft: #e8dfff;
+  --color-christmas-orange: #f47b32;
+  --color-christmas-orange-hover: #ff8e47;
+  --color-champagne-gold: #eacb83;
+  --color-snow: #fff9f2;
+  --color-cream: #fff0df;
+  --color-ink: #35211a;
+  --color-crimson: #8f2232;
+
+  --font-sans: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-playfair), "Playfair Display", ui-serif, Georgia, serif;
+  --font-handwriting: var(--font-dancing-script), "Dancing Script", cursive;
+}
+
+html {
+  scroll-behavior: smooth;
+  color-scheme: dark;
+  overflow-x: clip;
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* Legacy Edge / IE */
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+body {
+  background: radial-gradient(circle at 20% 0%, #34175e 0%, #241044 38%, #16092b 76%, #0e051c 100%);
+  color: var(--snow-white);
+  font-family: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
+  overflow-x: clip;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Smooth scrollbar hiding on any scrollable inner panels as well */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+@media (min-width: 768px) {
+  body {
+    background-attachment: fixed;
+  }
+}
+
+.font-handwriting {
+  font-family: var(--font-dancing-script), "Dancing Script", cursive;
+}
+
+/* Glassmorphism surfaces */
+.glass-card {
+  background: linear-gradient(
+    145deg,
+    rgba(46, 22, 84, 0.56) 0%,
+    rgba(22, 9, 43, 0.68) 100%
+  );
+  border: 1px solid rgba(199, 181, 244, 0.16);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow:
+    0 20px 52px -22px rgba(7, 2, 18, 0.72),
+    inset 0 1px 0 0 rgba(255, 249, 242, 0.06);
+}
+
+.glass-card-gold {
+  background: linear-gradient(
+    145deg,
+    rgba(48, 22, 88, 0.68) 0%,
+    rgba(20, 8, 40, 0.8) 100%
+  );
+  border: 1px solid rgba(234, 203, 131, 0.28);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow:
+    0 22px 60px -24px rgba(0, 0, 0, 0.82),
+    0 0 36px -20px rgba(234, 203, 131, 0.22),
+    inset 0 1px 0 0 rgba(234, 203, 131, 0.16);
+}
+
+/* Cream stationery texture */
+.cream-paper {
+  background-color: #fff0df;
+  background-image:
+    radial-gradient(ellipse at 15% 15%, rgba(255, 250, 242, 0.9), transparent 55%),
+    radial-gradient(ellipse at 85% 90%, rgba(234, 203, 131, 0.16), transparent 60%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(53, 33, 26, 0.018) 0px,
+      rgba(53, 33, 26, 0.018) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+  color: var(--ink-brown);
+  box-shadow:
+    0 30px 70px -20px rgba(7, 2, 18, 0.75),
+    0 6px 20px -6px rgba(24, 10, 46, 0.55),
+    inset 0 0 0 1px rgba(166, 124, 72, 0.26);
+}
+
+.ruled-letter {
+  background-image: repeating-linear-gradient(
+    transparent,
+    transparent 35px,
+    rgba(138, 104, 71, 0.16) 35px,
+    rgba(138, 104, 71, 0.16) 36px
+  );
+  background-position: 0 6px;
+}
+
+.wax-seal {
+  background: radial-gradient(circle at 32% 30%, #c93a4d 0%, #8f2232 52%, #59111c 100%);
+  box-shadow:
+    0 8px 20px -4px rgba(20, 4, 8, 0.65),
+    inset 0 2px 4px rgba(255, 210, 200, 0.35),
+    inset 0 -3px 6px rgba(45, 5, 12, 0.55);
+}
+
+.text-gold-shimmer {
+  background: linear-gradient(110deg, #eacb83 10%, #fff6dc 42%, #eacb83 68%, #d1a752 96%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.cta-glow {
+  box-shadow:
+    0 12px 32px -10px rgba(244, 123, 50, 0.65),
+    inset 0 1px 0 rgba(255, 240, 220, 0.35);
+}
+
+.cta-glow:hover {
+  box-shadow:
+    0 16px 38px -8px rgba(244, 123, 50, 0.8),
+    inset 0 1px 0 rgba(255, 246, 232, 0.45);
+}
+
+.envelope-body {
+  background: linear-gradient(160deg, #9f293a 0%, #7d1a28 55%, #5b111c 100%);
+  box-shadow:
+    0 28px 65px -16px rgba(6, 2, 16, 0.85),
+    inset 0 1px 0 rgba(255, 218, 210, 0.25);
+}
+
+/* Custom accessible focus outline */
+:focus-visible {
+  outline: 2px solid #eacb83;
+  outline-offset: 2px;
+}
+
+/* Subtle selection tint */
+::selection {
+  background: rgba(244, 123, 50, 0.35);
+  color: #fff9f2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

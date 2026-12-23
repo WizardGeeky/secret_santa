@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <radialGradient id="bg" cx="32%" cy="22%" r="80%">
+      <stop offset="0%" stop-color="#3B1C6D" />
+      <stop offset="58%" stop-color="#241044" />
+      <stop offset="100%" stop-color="#120624" />
+    </radialGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFF2CC" />
+      <stop offset="55%" stop-color="#EACB83" />
+      <stop offset="100%" stop-color="#C99A3B" />
+    </linearGradient>
+    <linearGradient id="orange" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF9C59" />
+      <stop offset="100%" stop-color="#F47B32" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#bg)" />
+  <rect x="2" y="2" width="60" height="60" rx="14" stroke="#EACB83" stroke-opacity="0.45" stroke-width="1.5" />
+  <!-- Guiding Christmas star -->
+  <path d="M32 8L35.4 17.6L45 21L35.4 24.4L32 34L28.6 24.4L19 21L28.6 17.6L32 8Z" fill="url(#gold)" />
+  <!-- Ornament cap -->
+  <rect x="27" y="34" width="10" height="4" rx="1.5" fill="url(#gold)" />
+  <!-- Glowing Christmas bauble -->
+  <circle cx="32" cy="46.5" r="10.5" stroke="url(#orange)" stroke-width="3.6" fill="#241044" />
+  <circle cx="28.5" cy="43" r="2.2" fill="#FFF9F2" fill-opacity="0.65" />
+</svg>
